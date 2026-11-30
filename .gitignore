@@ -1,0 +1,14 @@
+.venv_build/
+build/
+dist/
+__pycache__/
+*.spec
+*.exe
+*.conf
+config.json
+*.log
+tortuvpn_v_*.py
+testar.wsb
+referencia.png
+sopranos_*.png
+sopranos_*.ico
