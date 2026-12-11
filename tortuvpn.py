@@ -32,6 +32,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
+import pystray
 from PIL import Image, ImageDraw, ImageFilter, ImageOps, ImageTk
 
 APP_NAME = "SopranosVPN"
@@ -647,7 +648,7 @@ class App(ctk.CTk):
     OPTS_W = 344
     OPTS_H = 200
 
-    def __init__(self):
+    def __init__(self, start_minimized=False):
         super().__init__()
         ctk.set_appearance_mode("dark")
         self.title("SopranosVPN")
@@ -659,6 +660,8 @@ class App(ctk.CTk):
 
         self._bg_src = Image.open(bg_path).convert("RGB")
         self._logo_pil = self._make_rounded_logo(Image.open(logo_path).convert("RGBA"), 38, 8)
+        self._tray_img = Image.open(logo_path).convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+        self._tray = None
         self.iconbitmap(str(icon_path))
 
         self.geometry(f"{self.W}x{self.H_CLOSED}")
@@ -793,7 +796,10 @@ class App(ctk.CTk):
 
         self.opts.tkraise()
         self._refresh_app_label()
-        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.protocol("WM_DELETE_WINDOW", self.hide_to_tray)
+        self._init_tray()
+        if start_minimized:
+            self.withdraw()
 
     @staticmethod
     def _make_rounded_logo(img_rgba, size, radius):
@@ -1029,6 +1035,7 @@ class App(ctk.CTk):
             self._status_txt = status
             c.itemconfigure(self._cid["status"], text=status)
             self._reposition_status_dot()
+            self._update_tray()
         if ping is not None:
             self._ping_txt = ping.strip()
             c.itemconfigure(self._cid["ping"], text=self._ping_txt)
@@ -1185,13 +1192,83 @@ class App(ctk.CTk):
         except Exception as e:
             messagebox.showerror(APP_NAME, f"Não consegui abrir: {e}")
 
-    def on_close(self):
+    def _build_tray_menu(self):
+        return pystray.Menu(
+            pystray.MenuItem(lambda _item: f"{APP_NAME} — {self._status_txt}", None, enabled=False),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem(
+                f"Abrir {APP_NAME}",
+                lambda _icon, _item: self.after(0, self.show_from_tray),
+                default=True,
+            ),
+            pystray.MenuItem(
+                lambda _item: "Desconectar" if self.connected else "Conectar",
+                lambda _icon, _item: self.after(0, self.toggle),
+                enabled=lambda _item: not self.busy,
+            ),
+            pystray.MenuItem(
+                "Abrir aplicativo",
+                lambda _icon, _item: self.after(0, self.open_app),
+            ),
+            pystray.MenuItem(
+                "Abrir log",
+                lambda _icon, _item: self.after(0, self.open_log),
+            ),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem(
+                f"Sair de {APP_NAME}",
+                lambda _icon, _item: self.after(0, self.quit_app),
+            ),
+        )
+
+    def _init_tray(self):
+        try:
+            self._tray = pystray.Icon(
+                APP_NAME,
+                self._tray_img,
+                f"{APP_NAME} — {self._status_txt}",
+                menu=self._build_tray_menu(),
+            )
+            self._tray.run_detached()
+        except Exception:
+            self._tray = None
+
+    def _update_tray(self):
+        if self._tray is None:
+            return
+        try:
+            self._tray.title = f"{APP_NAME} — {self._status_txt}"
+            self._tray.update_menu()
+        except Exception:
+            pass
+
+    def hide_to_tray(self):
+        if self._tray is not None:
+            self.withdraw()
+        else:
+            self.quit_app()
+
+    def show_from_tray(self):
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+
+    def quit_app(self):
         try:
             self.connected = False
             self.core.stop()
             fw_unblock()
+            if self._tray is not None:
+                try:
+                    self._tray.stop()
+                except Exception:
+                    pass
+                self._tray = None
         finally:
             self.destroy()
+
+    def on_close(self):
+        self.quit_app()
 
 
 def main():
@@ -1200,7 +1277,8 @@ def main():
         return
     if not is_admin():
         elevate()
-    App().mainloop()
+    start_min = "--minimized" in sys.argv[1:]
+    App(start_minimized=start_min).mainloop()
 
 
 if __name__ == "__main__":
