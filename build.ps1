@@ -1,4 +1,4 @@
-﻿# Script de compilação limpa do SopranosVPN + Instalador (sem numpy)
+﻿# Script de compilação limpa do SopranosVPN + Instalador nativo Inno Setup 6 (sem numpy)
 # Execute no PowerShell dentro da pasta tortuvpn_reconstruido:
 #   .\build.ps1
 
@@ -34,22 +34,25 @@ Write-Host "[3/4] Compilando SopranosVPN.exe (--onefile --windowed --uac-admin).
     --exclude-module matplotlib `
     tortuvpn.py
 
-Write-Host "[4/4] Compilando SopranosVPN-Setup.exe (instalador Windows)..."
-& $pyi `
-    --noconfirm `
-    --clean `
-    --onefile `
-    --windowed `
-    --uac-admin `
-    --name "SopranosVPN-Setup" `
-    --icon "sopranos_icon.ico" `
-    --add-data "dist\SopranosVPN.exe;." `
-    --add-data "sopranos_icon.ico;." `
-    --exclude-module numpy `
-    --exclude-module scipy `
-    --exclude-module matplotlib `
-    installer.py
+Write-Host "[4/4] Compilando SopranosVPN-Setup.exe (Inno Setup 6)..."
+$iscc = @(
+    "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+    "C:\Program Files\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if (-not $iscc) {
+    $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+    if ($cmd) { $iscc = $cmd.Source }
+}
+
+if ($iscc) {
+    & $iscc "installer.iss"
+} else {
+    Write-Warning "Inno Setup 6 (ISCC.exe) nao encontrado. Instale com: winget install JRSoftware.InnoSetup"
+}
 
 Write-Host ""
 Write-Host "Build concluido!"
-Get-FileHash -Algorithm SHA256 "$PSScriptRoot\dist\SopranosVPN.exe", "$PSScriptRoot\dist\SopranosVPN-Setup.exe" | Format-Table Path, Hash -AutoSize
+$outputs = @("$PSScriptRoot\dist\SopranosVPN.exe", "$PSScriptRoot\dist\SopranosVPN-Setup.exe") | Where-Object { Test-Path $_ }
+Get-FileHash -Algorithm SHA256 $outputs | Format-Table Path, Hash -AutoSize
